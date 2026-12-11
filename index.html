@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <title>Weekly Food Timetable</title>
-<meta name="claude:search" content="A mobile-friendly weekly food timetable and meal planner with seven days of breakfast, lunch and dinner, daily snacks and healthy habits. Every meal can be edited, replaced, added, deleted or swapped between days, and changes are saved on the device. Green and yellow diet chart style.">
+<meta name="description" content="A mobile-friendly weekly food timetable and meal planner. Edit, add, delete or swap meals; changes are saved on your device.">
+<meta name="theme-color" content="#0b6b27">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
@@ -36,6 +37,8 @@ button{font-family:inherit;cursor:pointer}
 .b.pr,.pr{background:var(--g1);color:#fff}
 .b.yl{background:var(--y);color:#3b3000}
 .b:active{transform:scale(.96)}
+:root:root .b.yl{color:#3b3000}
+:root:root .b.pr{color:#fff}
 .meal{display:flex;align-items:center;gap:14px;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:14px;margin-bottom:12px;cursor:pointer;box-shadow:0 4px 14px rgba(20,60,30,.07);transition:.2s;animation:up .35s both}
 .meal:active{transform:scale(.985)}
 .meal .ic{flex:0 0 92px;height:82px;border-radius:20px;background:linear-gradient(135deg,var(--tint),rgba(255,217,59,.28));overflow:hidden}.meal .ic svg{width:100%;height:100%;display:block}
@@ -118,7 +121,7 @@ nav button.on span{transform:translateY(-2px) scale(1.12)}
 </head>
 <body>
 <header class="hero"><h1>Weekly Food <span>Timetable</span></h1><p>Eat Smart • Stay Healthy • Feel Great</p><div id="hp"></div><span class="fl" style="left:6%">🍌</span><span class="fl" style="left:22%;animation-delay:1.5s">🥑</span><span class="fl" style="left:40%;animation-delay:3s">🍅</span><span class="fl" style="left:60%;animation-delay:.8s">🥬</span><span class="fl" style="left:78%;animation-delay:2.4s">🍊</span><span class="fl" style="left:92%;animation-delay:4s">🌽</span></header>
-<main class="wrap" id="app"></main>
+<main class="wrap" id="app"><noscript><div class="empty">Please enable JavaScript to use the Weekly Food Timetable.</div></noscript></main>
 <nav id="nav"></nav>
 <div id="sh"></div><div id="tt"></div>
 <datalist id="labels"><option value="Breakfast"><option value="Lunch"><option value="Dinner"><option value="Snack"></datalist>
@@ -140,12 +143,42 @@ let n=0;const uid=()=>"i"+Date.now().toString(36)+(n++).toString(36)+Math.random
 function seed(){return{v:1,days:DAYS.map((d,i)=>({name:d,meals:LB.map((l,j)=>({id:uid(),label:l,text:MEALS[i][j]}))})),snacks:SNACKS.map(s=>({id:uid(),time:s[0],text:s[1]})),habits:HABITS.map(t=>({id:uid(),text:t}))}}
 
 let db=null,S=null,backup=null,mem=false;
-const idb=()=>new Promise((res,rej)=>{try{const r=indexedDB.open("food-timetable",1);r.onupgradeneeded=()=>r.result.createObjectStore("kv");r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}catch(e){rej(e)}});
-const dget=k=>new Promise((res,rej)=>{const q=db.transaction("kv").objectStore("kv").get(k);q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)});
-const dput=(k,v)=>new Promise((res,rej)=>{const t=db.transaction("kv","readwrite");t.objectStore("kv").put(v,k);t.oncomplete=res;t.onerror=()=>rej(t.error);t.onabort=()=>rej(t.error)});
-async function save(){if(!db){mem=true;return}try{await dput("state",S)}catch(e){mem=true;toast("Could not save to this device")}}
+const LSK="food-timetable:";
+const idb=()=>new Promise((res,rej)=>{
+ const to=setTimeout(()=>rej(new Error("IndexedDB timeout")),3000);
+ try{
+  if(!window.indexedDB)throw new Error("IndexedDB unavailable");
+  const r=indexedDB.open("food-timetable",1);
+  r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains("kv"))r.result.createObjectStore("kv")};
+  r.onsuccess=()=>{clearTimeout(to);res(r.result)};
+  r.onerror=()=>{clearTimeout(to);rej(r.error)};
+  r.onblocked=()=>{clearTimeout(to);rej(new Error("IndexedDB blocked"))};
+ }catch(e){clearTimeout(to);rej(e)}
+});
+const dget=k=>new Promise((res,rej)=>{try{const q=db.transaction("kv").objectStore("kv").get(k);q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)}catch(e){rej(e)}});
+const dput=(k,v)=>new Promise((res,rej)=>{try{const t=db.transaction("kv","readwrite");t.objectStore("kv").put(v,k);t.oncomplete=res;t.onerror=()=>rej(t.error);t.onabort=()=>rej(t.error)}catch(e){rej(e)}});
+const lget=k=>{try{const v=localStorage.getItem(LSK+k);return v?JSON.parse(v):undefined}catch(e){return undefined}};
+const lput=(k,v)=>{try{localStorage.setItem(LSK+k,JSON.stringify(v));return true}catch(e){return false}};
+async function put(k,v){
+ if(db){try{await dput(k,v);return true}catch(e){}}
+ return lput(k,v);
+}
+async function save(){
+ const ok=await put("state",S);
+ if(!ok){mem=true;toast("Could not save to this device")}
+}
+function valid(x){
+ return x&&Array.isArray(x.days)&&x.days.length===7&&x.days.every(d=>d&&typeof d.name==="string"&&Array.isArray(d.meals))&&Array.isArray(x.snacks)&&Array.isArray(x.habits);
+}
 
 const $=s=>document.querySelector(s);
+function showErr(e){
+ const m=(e&&e.message)||String(e);
+ const a=document.getElementById("app");
+ if(a&&!a.querySelector(".tabs,.head,.sec"))a.innerHTML='<div class="empty">Something went wrong loading the timetable.<br><small>'+String(m).replace(/[&<>]/g,"")+'</small><br><br><button class="b pr" onclick="location.reload()">Reload</button></div>';
+}
+addEventListener("error",ev=>showErr(ev.error||ev.message));
+addEventListener("unhandledrejection",ev=>showErr(ev.reason));
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const today=(new Date().getDay()+6)%7;
 let view="day",di=today;
@@ -229,14 +262,14 @@ function ask(t,msg,label,fn){
 }
 async function commit(msg){await save();render();if(msg)toast(msg)}
 
-document.addEventListener("click",e=>{
+document.addEventListener("click",async e=>{
  const t=e.target.closest("[data-act]");if(!t)return;
  const a=t.dataset.act,id=t.dataset.id,i=+t.dataset.i;
  if(a==="close")closeSh();
  else if(a==="nav"){view=t.dataset.v;render();scrollTo(0,0)}
  else if(a==="day"){di=i;render()}
  else if(a==="goto"){di=i;view="day";render();scrollTo(0,0)}
- else if(a==="edit"){const r=findMeal(id);sheet("Edit meal",[{l:"Meal type",v:r.m.label,list:1},{l:"What are you eating?",v:r.m.text,area:1}],v=>{r.m.label=v[0];r.m.text=v[1];commit("Meal updated")},()=>{r.d.meals=r.d.meals.filter(x=>x.id!==id);commit("Meal deleted")})}
+ else if(a==="edit"){const r=findMeal(id);if(!r)return;sheet("Edit meal",[{l:"Meal type",v:r.m.label,list:1},{l:"What are you eating?",v:r.m.text,area:1}],v=>{r.m.label=v[0];r.m.text=v[1];commit("Meal updated")},()=>{r.d.meals=r.d.meals.filter(x=>x.id!==id);commit("Meal deleted")})}
  else if(a==="add"){const d=S.days[isNaN(i)?di:i];sheet(`Add to ${d.name}`,[{l:"Meal type",v:t.dataset.l||"Snack",list:1},{l:"What are you eating?",v:"",area:1}],v=>{d.meals.push({id:uid(),label:v[0],text:v[1]});commit("Meal added")})}
  else if(a==="swap"){$("#sh").innerHTML=`<div class="bk" data-act="close"></div><div class="pan"><h3>Swap ${S.days[di].name}’s menu with…</h3>${S.days.map((d,j)=>j===di?"":`<button class="pick" data-act="doswap" data-i="${j}">${d.name}</button>`).join("")}</div>`;$("#sh").classList.add("on")}
  else if(a==="doswap"){const x=S.days[di],y=S.days[i];[x.meals,y.meals]=[y.meals,x.meals];closeSh();commit(`Swapped ${x.name} and ${y.name}`)}
@@ -245,16 +278,24 @@ document.addEventListener("click",e=>{
  else if(a==="edithabit"){const s=S.habits.find(x=>x.id===id);sheet("Edit habit",[{l:"Habit",v:s.text,area:1}],v=>{s.text=v[0];commit("Habit updated")},()=>{S.habits=S.habits.filter(x=>x.id!==id);commit("Habit deleted")})}
  else if(a==="addhabit")sheet("Add habit",[{l:"Habit",v:"",area:1}],v=>{S.habits.push({id:uid(),text:v[0]});commit("Habit added")});
  else if(a==="tick"){const k=tk(),j=k.indexOf(id);j<0?k.push(id):k.splice(j,1);commit(k.length&&S.habits.every(h=>k.includes(h.id))?"All habits done today 🎉":"")}
- else if(a==="restore")ask("Restore original timetable?","This replaces all current meals, snacks and habits with the original timetable. Your current version is kept so you can undo.","Restore",async()=>{backup=S;S=seed();try{if(db)await dput("backup",backup)}catch(e){}await commit("Original timetable restored")});
- else if(a==="undo"){S=backup;backup=null;try{if(db){await dput("backup",null)}}catch(e){}commit("Your version is back")}
+ else if(a==="restore")ask("Restore original timetable?","This replaces all current meals, snacks and habits with the original timetable. Your current version is kept so you can undo.","Restore",async()=>{backup=S;S=seed();await put("backup",backup);await commit("Original timetable restored")});
+ else if(a==="undo"){if(!valid(backup))return;S=backup;backup=null;await put("backup",null);await commit("Your version is back")}
 });
 
 (async()=>{
- try{db=await idb();S=await dget("state");backup=(await dget("backup"))||null;if(!S){S=seed();await dput("state",S)}if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{})}
- catch(e){db=null;mem=true;if(!S)S=seed()}
+ try{db=await idb()}catch(e){db=null}
+ try{
+  S=db?await dget("state"):undefined;
+  if(S===undefined)S=lget("state");
+  backup=(db?await dget("backup"):undefined)||lget("backup")||null;
+ }catch(e){S=undefined}
+ if(!valid(S)){S=seed();await put("state",S)}
+ if(!valid(backup))backup=null;
+ if(!db&&!window.localStorage)mem=true;
+ try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{})}catch(e){}
  $("#hp").innerHTML=art(["ugali","fish","banana"]);
  render();
-})();
+})().catch(showErr);
 </script>
 </body>
 </html>
